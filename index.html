@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Excel Merger — Bulk Combine Tool</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root {
+    --bg: #0e0f11;
+    --surface: #16181c;
+    --surface2: #1e2026;
+    --border: #2a2d35;
+    --accent: #4f9cf9;
+    --accent2: #3ee0a0;
+    --warn: #f5a623;
+    --danger: #f06b6b;
+    --text: #e8eaf0;
+    --muted: #7a7f8e;
+    --font: 'IBM Plex Mono', 'Courier New', monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    font-size: 13px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&display=swap');
+
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: 20px 32px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface);
+  }
+  .logo {
+    display: flex; align-items: center; gap: 12px;
+  }
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; font-weight: 600; color: #fff;
+  }
+  .logo-title { font-size: 15px; font-weight: 600; letter-spacing: 0.05em; color: var(--text); }
+  .logo-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .badge {
+    font-size: 10px; padding: 3px 8px;
+    background: rgba(79,156,249,0.12); color: var(--accent);
+    border: 1px solid rgba(79,156,249,0.25); border-radius: 4px;
+    letter-spacing: 0.08em;
+  }
+
+  main { flex: 1; display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 63px); }
+
+  .sidebar {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+  }
+  .sidebar-head {
+    padding: 16px 20px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .sidebar-head h2 { font-size: 11px; font-weight: 500; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; }
+
+  #drop-zone {
+    margin: 16px;
+    border: 1.5px dashed var(--border);
+    border-radius: 10px;
+    padding: 24px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: var(--surface2);
+  }
+  #drop-zone:hover, #drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(79,156,249,0.05);
+  }
+  #drop-zone .dz-icon { font-size: 28px; margin-bottom: 8px; opacity: 0.6; }
+  #drop-zone p { color: var(--muted); font-size: 12px; line-height: 1.6; }
+  #drop-zone span { color: var(--accent); }
+  #file-input { display: none; }
+
+  .file-list { flex: 1; overflow-y: auto; padding: 0 8px 8px; }
+  .file-list::-webkit-scrollbar { width: 4px; }
+  .file-list::-webkit-scrollbar-track { background: transparent; }
+  .file-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .file-item {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px; border-radius: 7px;
+    margin-bottom: 2px;
+    border: 1px solid transparent;
+    transition: all 0.15s;
+    position: relative;
+  }
+  .file-item:hover { background: var(--surface2); border-color: var(--border); }
+  .file-item.done { opacity: 0.5; }
+  .file-item.error { border-color: rgba(240,107,107,0.3); background: rgba(240,107,107,0.04); }
+  .file-item.active { border-color: rgba(79,156,249,0.4); background: rgba(79,156,249,0.05); }
+  .file-num { min-width: 22px; font-size: 10px; color: var(--muted); text-align: right; }
+  .file-name { flex: 1; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file-rows { font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .file-status { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .status-wait { background: var(--border); }
+  .status-ok { background: var(--accent2); }
+  .status-err { background: var(--danger); }
+  .status-busy { background: var(--warn); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .sidebar-footer {
+    padding: 12px 16px; border-top: 1px solid var(--border);
+    display: flex; gap: 8px; flex-direction: column;
+  }
+  .stat-row { display: flex; justify-content: space-between; font-size: 11px; }
+  .stat-label { color: var(--muted); }
+  .stat-val { color: var(--text); font-weight: 500; }
+
+  .content {
+    display: flex; flex-direction: column;
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .toolbar {
+    padding: 14px 24px; border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .toolbar-group { display: flex; align-items: center; gap: 8px; }
+  .toolbar-sep { width: 1px; height: 24px; background: var(--border); }
+
+  label.opt-label { font-size: 11px; color: var(--muted); }
+  input[type="text"], select {
+    background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); font-family: var(--font); font-size: 12px;
+    padding: 6px 10px; border-radius: 6px; outline: none;
+    transition: border-color 0.15s;
+  }
+  input[type="text"]:focus, select:focus { border-color: var(--accent); }
+  select option { background: var(--surface2); }
+
+  .btn {
+    padding: 7px 16px; border-radius: 7px;
+    font-family: var(--font); font-size: 12px; font-weight: 500;
+    cursor: pointer; border: 1px solid var(--border);
+    transition: all 0.15s; white-space: nowrap;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .btn-primary {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+  }
+  .btn-primary:hover { background: #6aaeff; }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-secondary { background: transparent; color: var(--text); }
+  .btn-secondary:hover { background: var(--surface2); }
+  .btn-danger { background: transparent; color: var(--danger); border-color: rgba(240,107,107,0.3); }
+  .btn-danger:hover { background: rgba(240,107,107,0.08); }
+  .btn-success {
+    background: var(--accent2); color: #0e0f11; border-color: var(--accent2);
+  }
+  .btn-success:hover { background: #5fffc0; }
+  .btn-success:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .center-area {
+    flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  }
+
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 16px; color: var(--muted); text-align: center;
+    padding: 40px;
+  }
+  .empty-icon { font-size: 48px; opacity: 0.3; }
+  .empty-state h3 { font-size: 14px; font-weight: 500; color: var(--text); opacity: 0.5; }
+  .empty-state p { font-size: 12px; line-height: 1.7; max-width: 360px; }
+
+  .progress-section {
+    padding: 20px 24px; border-bottom: 1px solid var(--border);
+  }
+  .progress-header {
+    display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
+  }
+  .progress-title { font-size: 12px; font-weight: 500; }
+  .progress-pct { font-size: 12px; color: var(--accent); font-weight: 500; }
+  .progress-bar-bg {
+    height: 4px; background: var(--border); border-radius: 2px; overflow: hidden;
+  }
+  .progress-bar-fill {
+    height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2));
+    border-radius: 2px; transition: width 0.3s ease; width: 0%;
+  }
+  .progress-sub { margin-top: 8px; font-size: 11px; color: var(--muted); }
+
+  .log-area {
+    flex: 1; overflow-y: auto; padding: 16px 24px;
+    font-size: 11px; line-height: 1.8;
+  }
+  .log-area::-webkit-scrollbar { width: 4px; }
+  .log-area::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  .log-entry { display: flex; gap: 12px; }
+  .log-time { color: var(--muted); flex-shrink: 0; }
+  .log-msg { flex: 1; }
+  .log-info { color: var(--text); }
+  .log-ok { color: var(--accent2); }
+  .log-warn { color: var(--warn); }
+  .log-err { color: var(--danger); }
+
+  .preview-section { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+  .preview-header {
+    padding: 12px 24px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .preview-header h3 { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; }
+  .preview-note { font-size: 10px; color: var(--muted); }
+  .table-wrap { flex: 1; overflow: auto; }
+  .table-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
+  .table-wrap::-webkit-scrollbar-track { background: var(--surface); }
+  .table-wrap::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  table {
+    width: 100%; border-collapse: collapse;
+    font-size: 11px;
+  }
+  thead th {
+    background: var(--surface2); color: var(--muted);
+    padding: 8px 12px; text-align: left; white-space: nowrap;
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 1;
+    font-weight: 500; letter-spacing: 0.05em;
+    font-size: 10px; text-transform: uppercase;
+  }
+  tbody td {
+    padding: 7px 12px; border-bottom: 1px solid rgba(42,45,53,0.6);
+    white-space: nowrap; color: var(--text);
+    max-width: 200px; overflow: hidden; text-overflow: ellipsis;
+  }
+  tbody tr:hover td { background: var(--surface2); }
+  .src-col { color: var(--accent); font-size: 10px; }
+
+  .download-bar {
+    padding: 14px 24px; background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  }
+  .dl-info { font-size: 12px; }
+  .dl-info strong { color: var(--accent2); }
+  .dl-info .dl-sub { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .dl-actions { display: flex; gap: 8px; }
+
+  .chunk-warn {
+    background: rgba(245,166,35,0.08); border: 1px solid rgba(245,166,35,0.2);
+    border-radius: 8px; padding: 10px 16px; margin: 12px 24px;
+    font-size: 11px; color: var(--warn); line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">M</div>
+    <div>
+      <div class="logo-title">EXCEL MERGER</div>
+      <div class="logo-sub">Bulk combine · Client-side · No upload</div>
+    </div>
+  </div>
+  <span class="badge">BROWSER ONLY</span>
+</header>
+
+<main>
+  <!-- SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sidebar-head">
+      <h2>Files</h2>
+      <button class="btn btn-danger" id="clear-btn" style="padding:4px 10px;font-size:10px;" onclick="clearAll()">Clear all</button>
+    </div>
+
+    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <div class="dz-icon">📂</div>
+      <p>Drop up to <span>200 Excel files</span> here<br>or click to browse<br><br><span style="font-size:10px;opacity:0.6;">.xlsx · .xls · .csv supported</span></p>
+    </div>
+    <input type="file" id="file-input" multiple accept=".xlsx,.xls,.csv">
+
+    <div class="file-list" id="file-list"></div>
+
+    <div class="sidebar-footer">
+      <div class="stat-row"><span class="stat-label">Files loaded</span><span class="stat-val" id="stat-files">0 / 200</span></div>
+      <div class="stat-row"><span class="stat-label">Rows scanned</span><span class="stat-val" id="stat-rows">0</span></div>
+      <div class="stat-row"><span class="stat-label">Memory est.</span><span class="stat-val" id="stat-mem">—</span></div>
+    </div>
+  </aside>
+
+  <!-- CONTENT -->
+  <div class="content">
+    <div class="toolbar">
+      <div class="toolbar-group">
+        <label class="opt-label">Sheet</label>
+        <select id="opt-sheet" style="width:110px;">
+          <option value="0">First sheet</option>
+          <option value="all">All sheets</option>
+        </select>
+      </div>
+      <div class="toolbar-group">
+        <label class="opt-label">Source col</label>
+        <select id="opt-srccol">
+          <option value="none">None</option>
+          <option value="filename">Filename</option>
+          <option value="index">File #</option>
+        </select>
+      </div>
+      <div class="toolbar-group">
+        <label class="opt-label">Skip rows</label>
+        <input type="text" id="opt-skip" value="0" style="width:50px;" placeholder="0">
+      </div>
+      <div class="toolbar-group">
+        <label class="opt-label">Header row</label>
+        <input type="text" id="opt-headerrow" value="1" style="width:50px;" placeholder="1">
+      </div>
+      <div class="toolbar-sep"></div>
+      <button class="btn btn-primary" id="merge-btn" onclick="startMerge()" disabled>
+        ▶ Merge Files
+      </button>
+      <button class="btn btn-secondary" id="preview-btn" onclick="showPreview()" disabled style="display:none;">
+        Preview
+      </button>
+    </div>
+
+    <div class="center-area" id="center-area">
+      <div class="empty-state" id="empty-state">
+        <div class="empty-icon">⬡</div>
+        <h3>No files loaded yet</h3>
+        <p>Add Excel files from the sidebar. All processing happens in your browser — no data is sent anywhere. Supports up to 200 files and ~1 crore rows.</p>
+      </div>
+    </div>
+
+    <div id="download-bar" class="download-bar" style="display:none;">
+      <div class="dl-info">
+        <div>Merged: <strong id="dl-total-rows">0 rows</strong> across <strong id="dl-total-files">0 files</strong></div>
+        <div class="dl-sub" id="dl-sub-note">Ready to export</div>
+      </div>
+      <div class="dl-actions">
+        <button class="btn btn-secondary" id="dl-csv-btn" onclick="downloadCSV()">⬇ CSV</button>
+        <button class="btn btn-success" id="dl-xlsx-btn" onclick="downloadXLSX()">⬇ XLSX</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const MAX_FILES = 200;
+let fileQueue = [];
+let mergedHeaders = [];
+let mergedChunks = []; // Array of row arrays (chunked for memory)
+let totalMergedRows = 0;
+let isMerging = false;
+let previewRows = [];
+
+const CHUNK_SIZE = 50000; // rows per chunk in memory
+
+// ─── FILE INPUT ───────────────────────────────────────────────────────────
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => { e.preventDefault(); dropZone.classList.remove('drag-over'); addFiles(e.dataTransfer.files); });
+fileInput.addEventListener('change', e => addFiles(e.target.files));
+
+function addFiles(newFiles) {
+  const arr = Array.from(newFiles);
+  const remaining = MAX_FILES - fileQueue.length;
+  if (remaining <= 0) { logMsg('Max 200 files reached.', 'warn'); return; }
+  const toAdd = arr.slice(0, remaining);
+  if (arr.length > remaining) logMsg(`Only ${remaining} more files allowed. ${arr.length - remaining} ignored.`, 'warn');
+  toAdd.forEach(f => {
+    if (!/\.(xlsx|xls|csv)$/i.test(f.name)) { logMsg(`Skipped "${f.name}" — unsupported format`, 'warn'); return; }
+    fileQueue.push({ file: f, id: Date.now() + Math.random(), status: 'wait', rows: null, error: null });
+  });
+  fileInput.value = '';
+  renderFileList();
+  updateStats();
+  document.getElementById('empty-state').style.display = 'none';
+  document.getElementById('merge-btn').disabled = fileQueue.length === 0;
+}
+
+function clearAll() {
+  fileQueue = []; mergedHeaders = []; mergedChunks = []; totalMergedRows = 0; previewRows = [];
+  renderFileList(); updateStats();
+  document.getElementById('center-area').innerHTML = `<div class="empty-state" id="empty-state"><div class="empty-icon">⬡</div><h3>No files loaded yet</h3><p>Add Excel files from the sidebar.</p></div>`;
+  document.getElementById('download-bar').style.display = 'none';
+  document.getElementById('merge-btn').disabled = true;
+  document.getElementById('preview-btn').style.display = 'none';
+}
+
+function renderFileList() {
+  const list = document.getElementById('file-list');
+  list.innerHTML = fileQueue.map((f, i) => `
+    <div class="file-item ${f.status === 'done' ? 'done' : f.status === 'error' ? 'error' : f.status === 'busy' ? 'active' : ''}" id="fi-${f.id}">
+      <span class="file-num">${String(i+1).padStart(2,'0')}</span>
+      <span class="file-status status-${f.status === 'done' ? 'ok' : f.status === 'error' ? 'err' : f.status === 'busy' ? 'busy' : 'wait'}"></span>
+      <span class="file-name" title="${f.file.name}">${f.file.name}</span>
+      <span class="file-rows">${f.rows !== null ? f.rows.toLocaleString() : formatSize(f.file.size)}</span>
+      ${f.status === 'wait' ? `<span style="cursor:pointer;color:var(--muted);font-size:11px;" onclick="removeFile('${f.id}')">✕</span>` : ''}
+    </div>
+  `).join('');
+}
+
+function removeFile(id) {
+  fileQueue = fileQueue.filter(f => f.id != id);
+  renderFileList(); updateStats();
+  document.getElementById('merge-btn').disabled = fileQueue.length === 0;
+}
+
+function updateStats() {
+  const totalRows = fileQueue.reduce((s, f) => s + (f.rows || 0), 0);
+  document.getElementById('stat-files').textContent = `${fileQueue.length} / ${MAX_FILES}`;
+  document.getElementById('stat-rows').textContent = totalRows.toLocaleString();
+  const memEst = totalRows > 0 ? formatSize(totalRows * 200) : '—';
+  document.getElementById('stat-mem').textContent = memEst;
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024*1024) return (bytes/1024).toFixed(1) + ' KB';
+  if (bytes < 1024*1024*1024) return (bytes/1024/1024).toFixed(1) + ' MB';
+  return (bytes/1024/1024/1024).toFixed(2) + ' GB';
+}
+
+// ─── LOGGING ──────────────────────────────────────────────────────────────
+let logContainer = null;
+function ensureLog() {
+  const area = document.getElementById('center-area');
+  if (!logContainer || !area.contains(logContainer)) {
+    area.innerHTML = `
+      <div id="progress-wrap" class="progress-section">
+        <div class="progress-header">
+          <span class="progress-title" id="prog-title">Processing...</span>
+          <span class="progress-pct" id="prog-pct">0%</span>
+        </div>
+        <div class="progress-bar-bg"><div class="progress-bar-fill" id="prog-bar"></div></div>
+        <div class="progress-sub" id="prog-sub">Initializing...</div>
+      </div>
+      <div class="log-area" id="log-container"></div>`;
+    logContainer = document.getElementById('log-container');
+  }
+}
+
+function logMsg(msg, type = 'info') {
+  ensureLog();
+  const lc = document.getElementById('log-container');
+  if (!lc) return;
+  const now = new Date();
+  const t = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}:${String(now.getSeconds()).padStart(2,'0')}`;
+  const el = document.createElement('div');
+  el.className = 'log-entry';
+  el.innerHTML = `<span class="log-time">${t}</span><span class="log-msg log-${type}">${msg}</span>`;
+  lc.appendChild(el);
+  lc.scrollTop = lc.scrollHeight;
+}
+
+function setProgress(pct, sub) {
+  const bar = document.getElementById('prog-bar');
+  const pctEl = document.getElementById('prog-pct');
+  const subEl = document.getElementById('prog-sub');
+  if (bar) bar.style.width = pct + '%';
+  if (pctEl) pctEl.textContent = Math.round(pct) + '%';
+  if (subEl) subEl.textContent = sub;
+}
+
+// ─── MERGE ────────────────────────────────────────────────────────────────
+async function startMerge() {
+  if (isMerging || fileQueue.length === 0) return;
+  isMerging = true;
+  mergedHeaders = []; mergedChunks = []; totalMergedRows = 0; previewRows = [];
+  document.getElementById('merge-btn').disabled = true;
+  document.getElementById('preview-btn').style.display = 'none';
+  document.getElementById('download-bar').style.display = 'none';
+  ensureLog();
+  logMsg(`Starting merge of ${fileQueue.length} file(s)...`, 'info');
+
+  const sheetOpt = document.getElementById('opt-sheet').value;
+  const srcColOpt = document.getElementById('opt-srccol').value;
+  const skipRows = parseInt(document.getElementById('opt-skip').value) || 0;
+  const headerRow = (parseInt(document.getElementById('opt-headerrow').value) || 1) - 1;
+
+  let currentChunk = [];
+  let headersSet = false;
+  let filesDone = 0;
+  let filesErr = 0;
+
+  for (let fi = 0; fi < fileQueue.length; fi++) {
+    const fObj = fileQueue[fi];
+    fObj.status = 'busy';
+    renderFileItem(fObj, fi);
+    setProgress((fi / fileQueue.length) * 100, `Reading "${fObj.file.name}"...`);
+
+    try {
+      const data = await readFileData(fObj.file);
+      const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+      const sheetsToProcess = sheetOpt === 'all' ? workbook.SheetNames : [workbook.SheetNames[0]];
+      let fileRows = 0;
+
+      for (const sheetName of sheetsToProcess) {
+        const ws = workbook.Sheets[sheetName];
+        const rawRows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '', raw: false });
+
+        if (rawRows.length <= headerRow) continue;
+
+        const headers = rawRows[headerRow].map(h => String(h).trim());
+        const dataStart = headerRow + 1 + skipRows;
+
+        if (!headersSet) {
+          mergedHeaders = [...headers];
+          if (srcColOpt === 'filename') mergedHeaders.push('__source__');
+          if (srcColOpt === 'index') mergedHeaders.push('__file_no__');
+          headersSet = true;
+          logMsg(`Headers detected (${mergedHeaders.length} columns)`, 'ok');
+        }
+
+        for (let r = dataStart; r < rawRows.length; r++) {
+          const row = rawRows[r];
+          const mapped = headers.map((h, ci) => {
+            const mergedIdx = mergedHeaders.indexOf(h);
+            return mergedIdx >= 0 ? (row[ci] !== undefined ? row[ci] : '') : '';
+          });
+
+          if (srcColOpt === 'filename') mapped.push(fObj.file.name);
+          if (srcColOpt === 'index') mapped.push(fi + 1);
+
+          currentChunk.push(mapped);
+          fileRows++;
+          totalMergedRows++;
+
+          if (currentChunk.length >= CHUNK_SIZE) {
+            mergedChunks.push(currentChunk);
+            currentChunk = [];
+            await yieldFrame();
+          }
+
+          if (previewRows.length < 200) previewRows.push(mapped);
+        }
+      }
+
+      fObj.status = 'done';
+      fObj.rows = fileRows;
+      filesDone++;
+      logMsg(`✓ "${fObj.file.name}" — ${fileRows.toLocaleString()} rows`, 'ok');
+    } catch (err) {
+      fObj.status = 'error';
+      fObj.error = err.message;
+      filesErr++;
+      logMsg(`✗ "${fObj.file.name}" — ${err.message}`, 'err');
+    }
+
+    renderFileItem(fObj, fi);
+    updateStats();
+    setProgress(((fi + 1) / fileQueue.length) * 100, `${filesDone} done, ${filesErr} errors`);
+    await yieldFrame();
+  }
+
+  if (currentChunk.length > 0) mergedChunks.push(currentChunk);
+
+  isMerging = false;
+  document.getElementById('merge-btn').disabled = false;
+
+  if (totalMergedRows === 0) {
+    logMsg('No rows were merged. Check your files and settings.', 'warn');
+    return;
+  }
+
+  logMsg(`─────────────────────────────────────────`, 'info');
+  logMsg(`Merge complete! ${totalMergedRows.toLocaleString()} total rows from ${filesDone} file(s)`, 'ok');
+  if (filesErr > 0) logMsg(`${filesErr} file(s) had errors — see above`, 'warn');
+
+  setProgress(100, `Done — ${totalMergedRows.toLocaleString()} rows merged`);
+  document.getElementById('prog-title').textContent = 'Merge complete';
+
+  // Show download bar
+  document.getElementById('download-bar').style.display = 'flex';
+  document.getElementById('dl-total-rows').textContent = totalMergedRows.toLocaleString() + ' rows';
+  document.getElementById('dl-total-files').textContent = filesDone + ' files';
+
+  const isLarge = totalMergedRows > 500000;
+  document.getElementById('dl-sub-note').textContent = isLarge
+    ? `Large dataset: XLSX may be slow, CSV recommended`
+    : `Export as XLSX or CSV`;
+
+  if (isLarge) {
+    logMsg(`⚠ Large dataset (${totalMergedRows.toLocaleString()} rows). CSV export is faster. XLSX may take a moment.`, 'warn');
+  }
+
+  document.getElementById('preview-btn').style.display = 'inline-flex';
+  showPreview();
+}
+
+function renderFileItem(fObj, i) {
+  const el = document.getElementById(`fi-${fObj.id}`);
+  if (!el) { renderFileList(); return; }
+  el.className = `file-item ${fObj.status === 'done' ? 'done' : fObj.status === 'error' ? 'error' : fObj.status === 'busy' ? 'active' : ''}`;
+  const dot = el.querySelector('.file-status');
+  dot.className = `file-status status-${fObj.status === 'done' ? 'ok' : fObj.status === 'error' ? 'err' : fObj.status === 'busy' ? 'busy' : 'wait'}`;
+  const rowsEl = el.querySelector('.file-rows');
+  if (rowsEl && fObj.rows !== null) rowsEl.textContent = fObj.rows.toLocaleString();
+}
+
+function readFileData(file) {
+  return new Promise((res, rej) => {
+    const reader = new FileReader();
+    reader.onload = e => res(new Uint8Array(e.target.result));
+    reader.onerror = () => rej(new Error('File read failed'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function yieldFrame() {
+  return new Promise(r => setTimeout(r, 0));
+}
+
+// ─── PREVIEW ──────────────────────────────────────────────────────────────
+function showPreview() {
+  if (previewRows.length === 0) return;
+  const area = document.getElementById('center-area');
+  const srcColOpt = document.getElementById('opt-srccol').value;
+
+  const headerHtml = mergedHeaders.map((h, i) => {
+    const isSource = (h === '__source__' || h === '__file_no__');
+    return `<th style="${isSource ? 'color:var(--accent)' : ''}">${isSource ? (h === '__source__' ? 'SOURCE' : 'FILE #') : escHtml(h)}</th>`;
+  }).join('');
+
+  const rowHtml = previewRows.slice(0, 200).map(row =>
+    `<tr>${row.map((c, ci) => {
+      const isSource = mergedHeaders[ci] === '__source__' || mergedHeaders[ci] === '__file_no__';
+      return `<td class="${isSource ? 'src-col' : ''}">${escHtml(String(c ?? ''))}</td>`;
+    }).join('')}</tr>`
+  ).join('');
+
+  const logHtml = document.getElementById('log-container') ? document.getElementById('log-container').innerHTML : '';
+  const progHtml = document.getElementById('progress-wrap') ? document.getElementById('progress-wrap').outerHTML : '';
+
+  area.innerHTML = `
+    ${progHtml}
+    <div class="preview-section">
+      <div class="preview-header">
+        <h3>Data Preview</h3>
+        <span class="preview-note">Showing first ${Math.min(previewRows.length, 200)} of ${totalMergedRows.toLocaleString()} rows · ${mergedHeaders.length} columns</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>${headerHtml}</tr></thead>
+          <tbody>${rowHtml}</tbody>
+        </table>
+      </div>
+    </div>`;
+
+  logContainer = null;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ─── DOWNLOAD CSV ─────────────────────────────────────────────────────────
+async function downloadCSV() {
+  if (mergedChunks.length === 0 && totalMergedRows === 0) return;
+  const btn = document.getElementById('dl-csv-btn');
+  btn.textContent = '⏳ Preparing...'; btn.disabled = true;
+
+  await yieldFrame();
+
+  const BOM = '\uFEFF';
+  const escape = v => {
+    const s = String(v ?? '');
+    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+
+  let csvContent = BOM + mergedHeaders.map(escape).join(',') + '\r\n';
+  let chunkCount = 0;
+  for (const chunk of mergedChunks) {
+    for (const row of chunk) {
+      csvContent += row.map(escape).join(',') + '\r\n';
+    }
+    chunkCount++;
+    if (chunkCount % 5 === 0) await yieldFrame();
+  }
+
+  triggerDownload(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), 'merged_data.csv');
+  btn.textContent = '⬇ CSV'; btn.disabled = false;
+}
+
+// ─── DOWNLOAD XLSX ────────────────────────────────────────────────────────
+async function downloadXLSX() {
+  if (mergedChunks.length === 0 && totalMergedRows === 0) return;
+  const btn = document.getElementById('dl-xlsx-btn');
+  btn.textContent = '⏳ Building...'; btn.disabled = true;
+  await yieldFrame();
+
+  const wb = XLSX.utils.book_new();
+  const MAX_XLSX_ROWS = 1048576 - 1;
+  let sheetData = [mergedHeaders];
+  let sheetIdx = 1;
+  let rowCount = 0;
+
+  for (const chunk of mergedChunks) {
+    for (const row of chunk) {
+      if (rowCount >= MAX_XLSX_ROWS) {
+        const ws = XLSX.utils.aoa_to_sheet(sheetData);
+        XLSX.utils.book_append_sheet(wb, ws, `Sheet${sheetIdx++}`);
+        sheetData = [mergedHeaders];
+        rowCount = 0;
+      }
+      sheetData.push(row);
+      rowCount++;
+    }
+    await yieldFrame();
+  }
+
+  if (sheetData.length > 1) {
+    const ws = XLSX.utils.aoa_to_sheet(sheetData);
+    XLSX.utils.book_append_sheet(wb, ws, `Sheet${sheetIdx}`);
+  }
+
+  XLSX.writeFile(wb, 'merged_data.xlsx');
+  btn.textContent = '⬇ XLSX'; btn.disabled = false;
+}
+
+function triggerDownload(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+</script>
+</body>
+</html>
